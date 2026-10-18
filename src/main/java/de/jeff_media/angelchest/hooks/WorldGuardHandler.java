@@ -61,15 +61,21 @@ public final class WorldGuardHandler extends WorldGuardWrapper {
 
         // Getting here means WorldGuard is installed
 
-        if (worldGuardPlugin != null) {
-            try {
-                // This only works on WorldGuard 7+
-                regionContainer = Objects.requireNonNull(Objects.requireNonNull(Objects.requireNonNull(WorldGuard.getInstance(), "WorldGuard#getInstance is null").getPlatform(), "WorldGuard#getInstance#getPlatform is null").getRegionContainer(), "WorldGuard#getInstance#getRegionContainer is null");
-                main.getLogger().info("Successfully hooked into WorldGuard.");
-            } catch (final Throwable ignored) {
-                disabled = true;
-                main.getLogger().severe("You are using a version of WorldGuard that does not fully support your Minecraft version. WorldGuard integration is disabled.");
-            }
+        initializeRegionContainer();
+    }
+
+    private boolean initializeRegionContainer() {
+        if (disabled || worldGuardPlugin == null) return false;
+        if (regionContainer != null) return true;
+        // WorldGuard's platform may not be ready during plugin loading. Retry on use.
+        if (!worldGuardPlugin.isEnabled()) return false;
+        try {
+            regionContainer = Objects.requireNonNull(WorldGuard.getInstance().getPlatform().getRegionContainer());
+            main.getLogger().info("Successfully hooked into WorldGuard.");
+            return true;
+        } catch (final RuntimeException | LinkageError error) {
+            main.getLogger().warning("Could not initialize WorldGuard region integration: " + error);
+            return false;
         }
     }
 
@@ -116,11 +122,12 @@ public final class WorldGuardHandler extends WorldGuardWrapper {
 
     @Override
     public boolean getAngelChestFlag(final Player player) {
-        if (disabled) return true;
+        if (!initializeRegionContainer()) return true;
         if (worldGuardPlugin == null) return true;
         if (FLAG_ALLOW_ANGELCHEST == null) return true;
         final Block block = player.getLocation().getBlock();
         final RegionManager regions = regionContainer.get(BukkitAdapter.adapt(block.getWorld()));
+        if (regions == null) return true;
         final BlockVector3 position = BlockVector3.at(block.getX(), block.getY(), block.getZ());
         final ApplicableRegionSet set = regions.getApplicableRegions(position);
         final LocalPlayer localPlayer = worldGuardPlugin.wrapPlayer(player);
@@ -148,11 +155,12 @@ public final class WorldGuardHandler extends WorldGuardWrapper {
      */
     @Override
     public boolean isBlacklisted(final Block block) {
-        if (disabled) return false;
+        if (!initializeRegionContainer()) return false;
         if (worldGuardPlugin == null) return false;
         if (main.disabledRegions == null || main.disabledRegions.isEmpty()) return false;
 
         final RegionManager regions = regionContainer.get(BukkitAdapter.adapt(block.getWorld()));
+        if (regions == null) return false;
         final List<String> regionList = regions.getApplicableRegionsIDs(getBlockVector3(block));
 
         if (main.debug) main.debug("Checking Regions in WG7+");

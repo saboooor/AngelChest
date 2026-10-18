@@ -348,7 +348,19 @@ public final class PlayerListener implements Listener {
                 final ItemStack offHand = p.getInventory().getItemInOffHand();
                 if (offHand != null && offHand.getAmount() != 0 && offHand.getType() != Material.AIR) {
                     final ItemStack finalOffHand = offHand.clone();
-                    Bukkit.getScheduler().scheduleSyncDelayedTask(main, () -> p.getInventory().setItemInOffHand(finalOffHand), 1L);
+                    final int deaths = p.getStatistic(org.bukkit.Statistic.DEATHS);
+                    Bukkit.getScheduler().scheduleSyncDelayedTask(main, () -> {
+                        // A death (including immediate respawn) transfers the item to the grave.
+                        // Never restore the pre-death copy into the player's new inventory.
+                        if (!p.isOnline() || p.isDead() || p.getStatistic(org.bukkit.Statistic.DEATHS) != deaths) return;
+                        final ItemStack current = p.getInventory().getItemInOffHand();
+                        final boolean consumedLastItem = finalOffHand.getAmount() == 1 && Utils.isEmpty(current);
+                        final boolean consumedOneItem = !Utils.isEmpty(current) && current.isSimilar(finalOffHand)
+                                && current.getAmount() == finalOffHand.getAmount() - 1;
+                        if (consumedLastItem || consumedOneItem) {
+                            p.getInventory().setItemInOffHand(finalOffHand);
+                        }
+                    }, 1L);
                 }
                 return;
             }

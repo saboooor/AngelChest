@@ -66,7 +66,7 @@ public final class GUIUtils {
     public static void savePreviewInventoryToChest(final Inventory inventory, final AngelChest angelChest) {
         Objects.requireNonNull(angelChest, "AngelChest is null!");
         angelChest.armorInv = new ItemStack[GUI.PREVIEW_ARMOR_SIZE];
-        angelChest.extraInv = new ItemStack[GUI.PREVIEW_OFFHAND_SIZE];
+        angelChest.extraInv = java.util.Arrays.copyOf(angelChest.extraInv, Math.max(angelChest.extraInv.length, GUI.PREVIEW_OFFHAND_SIZE));
         angelChest.storageInv = new ItemStack[GUI.PREVIEW_STORAGE_SIZE + GUI.PREVIEW_HOTBAR_SIZE];
         for (int i = 0; i < GUI.PREVIEW_ARMOR_SIZE; i++) {
             angelChest.armorInv[i] = inventory.getItem(i + GUI.SLOT_PREVIEW_ARMOR_START);

@@ -278,13 +278,7 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         }
 
         // Load ExtraInv
-        extraInv = new ItemStack[1];
-        int iExtra = 0;
-        //noinspection SuspiciousToArrayCall
-        for (final ItemStack is : Objects.requireNonNull(yaml.getList("extraInv")).toArray(new ItemStack[1])) {
-            if (is != null) extraInv[iExtra] = is;
-            iExtra++;
-        }
+        extraInv = Objects.requireNonNull(yaml.getList("extraInv")).toArray(new ItemStack[1]);
 
         createChest(block, owner);
 

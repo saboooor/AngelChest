@@ -388,7 +388,7 @@ public final class GroupManager {
                 continue;
             }
             if (valuePerPlayer == -1) {
-                valuePerPlayer = groups.get(group).duration;
+                valuePerPlayer = getDurationPerPlayer(p);
             }
 
             if (valuePerPlayer == 0) {
@@ -399,7 +399,7 @@ public final class GroupManager {
         if (bestValueFound != null) {
             return bestValueFound;
         } else {
-            return main.getConfig().getInt(Config.ANGELCHEST_DURATION_IN_PVP);
+            return globalPvpDefault == -1 ? getDurationPerPlayer(p) : globalPvpDefault;
         }
     }
 

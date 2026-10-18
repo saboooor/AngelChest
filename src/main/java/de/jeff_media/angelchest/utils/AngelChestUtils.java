@@ -278,38 +278,14 @@ public class AngelChestUtils {
         final ItemStack[] storage_merged = dest.getStorageContents();
         final ItemStack[] extra_merged = dest.getExtraContents();
 
-        // Try to auto-equip armor
-        for (int i = 0; i < armor_merged.length; i++) {
-            if (Utils.isEmpty(armor_merged[i]) && (!main.getConfig().getBoolean(Config.PROHIBIT_AUTO_EQUIP) || !Daddy_Stepsister.allows(PremiumFeatures.PROHIBIT_FAST_EQUIP))) {
-                armor_merged[i] = source.armorInv[i];
-                main.logger.logItemTaken(player, source.armorInv[i], file);
-            } else if (!Utils.isEmpty(source.armorInv[i])) {
-                overflow.add(source.armorInv[i]);
-            }
-            source.armorInv[i] = null;
-        }
-
-        // Try keep storage layout
-        for (int i = 0; i < storage_merged.length; i++) {
-            if (Utils.isEmpty(storage_merged[i])) {
-                storage_merged[i] = source.storageInv[i];
-                main.logger.logItemTaken(player, source.storageInv[i], file);
-            } else if (!Utils.isEmpty(source.storageInv[i])) {
-                overflow.add(source.storageInv[i]);
-            }
-            source.storageInv[i] = null;
-        }
-
-        // Try to merge extra (offhand?)
-        for (int i = 0; i < extra_merged.length; i++) {
-            if (Utils.isEmpty(extra_merged[i])) {
-                extra_merged[i] = source.extraInv[i];
-                main.logger.logItemTaken(player, source.extraInv[i], file);
-            } else if (!Utils.isEmpty(source.extraInv[i])) {
-                overflow.add(source.extraInv[i]);
-            }
-            source.extraInv[i] = null;
-        }
+        final boolean autoEquip = !main.getConfig().getBoolean(Config.PROHIBIT_AUTO_EQUIP)
+                || !Daddy_Stepsister.allows(PremiumFeatures.PROHIBIT_FAST_EQUIP);
+        InventoryMergeUtils.merge(source.armorInv, armor_merged, autoEquip, overflow,
+                item -> main.logger.logItemTaken(player, item, file));
+        InventoryMergeUtils.merge(source.storageInv, storage_merged, true, overflow,
+                item -> main.logger.logItemTaken(player, item, file));
+        InventoryMergeUtils.merge(source.extraInv, extra_merged, true, overflow,
+                item -> main.logger.logItemTaken(player, item, file));
 
         // Apply merged inventories
         dest.setArmorContents(armor_merged);
@@ -331,10 +307,11 @@ public class AngelChestUtils {
         int i = 0;
         for (final ItemStack item : unstorable.values()) {
             if (item == null) continue;
-            if(i < source.storageInv.length) {
-                source.storageInv[i] = item;
+            if (i < source.storageInv.length) {
+                source.storageInv[i++] = item;
+            } else {
+                source.overflowInv.addItem(item);
             }
-            i++;
         }
 
         return false;
