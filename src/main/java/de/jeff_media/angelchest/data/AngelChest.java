@@ -408,14 +408,10 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
 
     public int getNumberOfItems() {
         int items = 0;
-        for (final ItemStack item : storageInv) {
-            if (item != null && item.getAmount() > 0) items++;
-        }
-        for (final ItemStack item : armorInv) {
-            if (item != null && item.getAmount() > 0) items++;
-        }
-        for (final ItemStack item : extraInv) {
-            if (item != null && item.getAmount() > 0) items++;
+        for (final ItemStack[] section : new ItemStack[][]{storageInv, armorInv, extraInv, overflowInv.getContents()}) {
+            for (final ItemStack item : section) {
+                if (!Utils.isEmpty(item)) items++;
+            }
         }
         return items;
     }
@@ -575,8 +571,6 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
             dropContents();
         }
 
-        //Utils.dropItems(block, overflowInv);
-
         if (refund && main.getConfig().getBoolean(Config.REFUND_EXPIRED_CHESTS) && price > 0) {
             CommandUtils.payMoney(Bukkit.getOfflinePlayer(owner), price, "AngelChest expired");
         }
@@ -597,6 +591,8 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         storageInv = new ItemStack[36];
         Utils.dropItems(block, extraInv);
         extraInv = new ItemStack[1];
+        Utils.dropItems(block, overflowInv.getContents());
+        overflowInv.clear();
 
         if (experience > 0) {
             Utils.dropExp(block, experience);
@@ -796,19 +792,7 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
      */
     @Override
     public boolean isEmpty() {
-        for (final ItemStack item : storageInv) {
-            if (!Utils.isEmpty(item)) return false;
-        }
-        for (final ItemStack item : armorInv) {
-            if (!Utils.isEmpty(item)) return false;
-        }
-        for (final ItemStack item : extraInv) {
-            if (!Utils.isEmpty(item)) return false;
-        }
-        for (final ItemStack item : overflowInv) {
-            if (!Utils.isEmpty(item)) return false;
-        }
-        return experience <= 0;
+        return experience <= 0 && getNumberOfItems() == 0;
     }
 
     @Override
