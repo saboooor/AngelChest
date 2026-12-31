@@ -15,6 +15,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 public class AngelChestUtils {
@@ -269,51 +270,28 @@ public class AngelChestUtils {
     }
 
     public static boolean tryToMergeInventories(final AngelChestMain main, final AngelChest source, final PlayerInventory dest) {
-        final File file = AngelChestMain.getInstance().logger.getLogFile(source.logfile);
+        final File file = main.logger.getLogFile(source.logfile);
         final Player player = (Player) dest.getHolder();
-        if (!Utils.isEmpty(source.overflowInv)) return false; // Already applied inventory
-
-        final ArrayList<ItemStack> overflow = new ArrayList<>();
-        final ItemStack[] armor_merged = dest.getArmorContents();
-        final ItemStack[] storage_merged = dest.getStorageContents();
-        final ItemStack[] extra_merged = dest.getExtraContents();
+        final Consumer<ItemStack> taken = item -> main.logger.logItemTaken(player, item, file);
 
         final boolean autoEquip = !main.getConfig().getBoolean(Config.PROHIBIT_AUTO_EQUIP)
                 || !Daddy_Stepsister.allows(PremiumFeatures.PROHIBIT_FAST_EQUIP);
-        InventoryMergeUtils.merge(source.armorInv, armor_merged, autoEquip, overflow,
-                item -> main.logger.logItemTaken(player, item, file));
-        InventoryMergeUtils.merge(source.storageInv, storage_merged, true, overflow,
-                item -> main.logger.logItemTaken(player, item, file));
-        InventoryMergeUtils.merge(source.extraInv, extra_merged, true, overflow,
-                item -> main.logger.logItemTaken(player, item, file));
+        InventoryMergeUtils.merge(source.armorInv, dest.getArmorContents(), autoEquip, dest::setArmorContents, taken);
+        InventoryMergeUtils.merge(source.storageInv, dest.getStorageContents(), true, dest::setStorageContents, taken);
+        InventoryMergeUtils.merge(source.extraInv, dest.getExtraContents(), true, dest::setExtraContents, taken);
 
-        // Apply merged inventories
-        dest.setArmorContents(armor_merged);
-        dest.setStorageContents(storage_merged);
-        dest.setExtraContents(extra_merged);
-
-        // Try to place overflow items into empty storage slots
-        final HashMap<Integer, ItemStack> unstorable = dest.addItem(overflow.toArray(new ItemStack[0]));
-        source.overflowInv.clear();
-
-        if (unstorable.isEmpty()) {
-            main.logger.logLastItemTaken(player, file);
-            return true;
+        // Only try general storage after reserving the player's original slots.
+        InventoryMergeUtils.storeRemaining(source.armorInv, dest, taken);
+        InventoryMergeUtils.storeRemaining(source.storageInv, dest, taken);
+        InventoryMergeUtils.storeRemaining(source.extraInv, dest, taken);
+        final ItemStack[] overflow = source.overflowInv.getContents();
+        for (int i = 0; i < overflow.length; i++) {
+            if (Utils.isEmpty(overflow[i])) continue;
+            final int slot = i;
+            InventoryMergeUtils.transfer(overflow[i], dest, remaining -> source.overflowInv.setItem(slot, remaining), taken);
         }
-
-        /*source.overflowInv.addItem(unstorable.values()
-                .toArray(new ItemStack[0]));*/
-        source.storageInv = new ItemStack[source.storageInv.length];
-        int i = 0;
-        for (final ItemStack item : unstorable.values()) {
-            if (item == null) continue;
-            if (i < source.storageInv.length) {
-                source.storageInv[i++] = item;
-            } else {
-                source.overflowInv.addItem(item);
-            }
-        }
-
-        return false;
+        if (!source.isEmpty()) return false;
+        main.logger.logLastItemTaken(player, file);
+        return true;
     }
 }

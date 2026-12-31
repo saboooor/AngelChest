@@ -6,6 +6,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.Arrays;
+import java.util.HashMap;
 
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -31,6 +32,16 @@ public final class ChestFixture {
         when(inventory.getContents()).thenAnswer(call -> slots.clone());
         when(inventory.iterator()).thenAnswer(call -> Arrays.asList(slots).listIterator());
         when(inventory.getItem(anyInt())).thenAnswer(call -> slots[call.<Integer>getArgument(0)]);
+        when(inventory.addItem(any(ItemStack[].class))).thenAnswer(call -> {
+            ItemStack[] incoming = (ItemStack[]) call.getRawArguments()[0];
+            HashMap<Integer, ItemStack> rejected = new HashMap<>();
+            for (int i = 0; i < incoming.length; i++) {
+                int slot = Arrays.asList(slots).indexOf(null);
+                if (slot == -1) rejected.put(i, incoming[i]);
+                else slots[slot] = incoming[i];
+            }
+            return rejected;
+        });
         doAnswer(call -> {
             slots[call.<Integer>getArgument(0)] = call.getArgument(1);
             return null;
