@@ -34,7 +34,6 @@ import org.bstats.bukkit.Metrics;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
-import org.bukkit.block.data.BlockData;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
@@ -738,49 +737,26 @@ public final class AngelChestMain extends JavaPlugin implements AngelChestPlugin
         }
     }
 
-    private void fixBrokenAngelChests() {
-        ArrayList<AngelChest> toRemove = new ArrayList<>();
-        ArrayList<AngelChest> toAdd = new ArrayList<>();
+    void fixBrokenAngelChests() {
         for (final AngelChest entry : angelChests) {
-
-            World world = entry.getWorld();
-            if (world == null) continue;
-            if (!world.isChunkLoaded(entry.block.getX() >> 4, entry.getBlock().getZ() >> 4)) {
-                continue;
-            }
+            final World world = entry.getWorld();
             final Block block = entry.block;
+            if (world == null || !world.isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)) continue;
+            if (!isBrokenAngelChest(block, entry)) continue;
 
-            //System.out.println(entry.uniqueId + " @ " + entry.block);
-            if (isBrokenAngelChest(block, entry)) {
-                //System.out.println("Fixing broken AngelChest at " + block.getLocation() + " with AngelChest ID " + entry.uniqueId);
-                BlockData changedBlockData = block.getBlockData().clone();
-                AngelChest angelchest = new AngelChest(Objects.requireNonNull(getAngelChest(block)).saveToFile(true));
-
-                if(!getConfig().getBoolean(Config.ALWAYS_RESET_BLOCK_TO_ORIGINAL)) {
-                    //angelchest.createChest(block, angelchest.owner, false);
-                    angelchest.customBlock.setOriginalBlockData(changedBlockData);
-                }
-
-                if(getConfig().getBoolean(Config.MOVE_CHEST_WHEN_BLOCK_GETS_CHANGED)) {
-                    int highestPossibleY = world.getMaxHeight();
-                    int highestBlockY = world.getHighestBlockYAt(block.getLocation());
-                    if(highestBlockY >= highestPossibleY) {
-                        // Nothing
-                    } else {
-                        angelchest.customBlock.setOriginalBlockData(changedBlockData);
-                        Block nextFree = world.getBlockAt(block.getX(), highestBlockY + 1, block.getZ());
-                        CommandUtils.moveChest(this, angelchest, nextFree, null);
-                    }
-                }
-
-                toAdd.add(angelchest);
-                toRemove.add(entry);
+            Block target = block;
+            if (getConfig().getBoolean(Config.MOVE_CHEST_WHEN_BLOCK_GETS_CHANGED)
+                    && block.getY() + 1 < Math.min(world.getMaxHeight(), getWorldMaxHeight(world))) {
+                final Block above = block.getRelative(BlockFace.UP);
+                if (above.isEmpty() && !isAngelChest(above)) target = above;
             }
-            angelChests.removeAll(toRemove);
-            angelChests.addAll(toAdd);
-            angelChests.sort(Comparator.comparing(AngelChest::getCreated));
+            // Only the physical block and hologram need replacing. Keep the
+            // registered chest, its inventory and any open previews together.
+            // destroyChest respects the configured original-block policy.
+            entry.destroyChest(block, false);
+            entry.block = target;
+            entry.createChest();
         }
-        //System.out.println("===================================== FIX END =====================================");
     }
 
     private void trackPlayerPositions() {
