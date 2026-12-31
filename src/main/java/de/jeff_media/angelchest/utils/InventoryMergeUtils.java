@@ -36,15 +36,16 @@ public final class InventoryMergeUtils {
     }
 
     /** Move a stack once, keeping rejected items in their original chest slot. */
-    public static void transfer(ItemStack source, Inventory destination, Consumer<ItemStack> replace,
-                                Consumer<ItemStack> taken) {
+    public static boolean transfer(ItemStack source, Inventory destination, Consumer<ItemStack> replace,
+                                   Consumer<ItemStack> taken) {
         // Bukkit may mutate the argument of addItem, even for a partial transfer.
         final ItemStack rejected = destination.addItem(source.clone()).get(0);
         final int accepted = source.getAmount() - (Utils.isEmpty(rejected) ? 0 : rejected.getAmount());
-        if (accepted <= 0) return;
+        if (accepted <= 0) return false;
         replace.accept(accepted == source.getAmount() ? null : rejected);
         final ItemStack received = source.clone();
         received.setAmount(accepted);
         taken.accept(received);
+        return true;
     }
 }

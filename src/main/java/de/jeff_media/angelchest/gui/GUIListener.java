@@ -12,7 +12,6 @@ import de.jeff_media.angelchest.utils.CommandUtils;
 import de.jeff_media.angelchest.utils.Utils;
 import de.jeff_media.daddy.Daddy_Stepsister;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -26,7 +25,6 @@ import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
-import java.util.HashMap;
 
 public final class GUIListener implements Listener {
 
@@ -304,63 +302,42 @@ public final class GUIListener implements Listener {
             return;
         }
 
-        // Only continue if cursor is empty
-        if (isAngelChestPreviewGUI(event.getView())) {
-            //if(main.debug) main.debug("[GUIListener] "+"1");
-            if (event.getCursor() != null && event.getCursor().getType() != Material.AIR) {
-                //if(main.debug) main.debug("[GUIListener] "+"2");
-                if (event.getClickedInventory() != null && event.getClickedInventory().getHolder() instanceof GUIHolder) {
-                    //if(main.debug) main.debug("[GUIListener] "+"3!!");
-                    event.setCancelled(true);
-                    return;
-                }
-            }
-        }
-
-
+        // A prior listener may have blocked this transfer. Cancel vanilla
+        // movement before handling even an empty or stale slot ourselves.
+        if (event.isCancelled()) return;
+        event.setCancelled(true);
+        if (!Utils.isEmpty(event.getCursor())) return;
 
         if (GUIUtils.isLootableInPreview(event.getSlot())) {
-
-            //if(main.debug) main.debug("[GUIListener] "+"onPreviewGUIClick: cancelled -> false");
-
             final ItemStack clickedItem = event.getCurrentItem();
-            //event.getClickedInventory().remove(clickedItem);
             final int clickedSlot = event.getSlot();
 
             final AngelChest angelChest = guiHolder.getAngelChest();
 
-            if(angelChest.isLooted) {
-                event.setCancelled(true);
-                main.getLogger().warning("GUI click made in already looted chest - possible duplication attempt, or player is just lagging very hard: " + player.getName());
+            if (angelChest == null || angelChest.isLooted || main.angelChests.stream().noneMatch(active -> active == angelChest)) {
+                player.closeInventory();
                 return;
             }
 
             final File logfile = main.logger.getLogFile(angelChest.logfile);
 
             if (clickedSlot == GUI.SLOT_PREVIEW_XP) {
+                if (angelChest.experience <= 0) return;
                 main.logger.logXPTaken(player, angelChest.experience, logfile);
                 Utils.applyXp(player, angelChest);
                 event.getClickedInventory().setItem(GUI.SLOT_PREVIEW_XP, null);
             } else {
-                // TEST START
-                event.getClickedInventory().setItem(clickedSlot, null);
-                if (clickedItem == null) {
-                    return;
-                }
-                //if(main.debug) main.debug("[GUIListener] " + "Adding " + clickedItem.toString());
-                main.logger.logItemTaken(player, clickedItem, logfile);
-
-                final HashMap<Integer, ItemStack> leftOvers = player.getInventory().addItem(clickedItem);
-                for (final ItemStack leftOver : leftOvers.values()) {
-                    event.getClickedInventory().setItem(clickedSlot, leftOver);
-                }
-                // TEST END
+                // Other players may have claimed items since this view opened.
+                // Never save an entire preview back over the current chest.
+                final boolean moved = new PreviewSlots(angelChest).take(clickedSlot, clickedItem, player.getInventory(),
+                        item -> main.logger.logItemTaken(player, item, logfile));
+                new PreviewSlots(angelChest).render(event.getClickedInventory());
+                if (!moved) return;
             }
-            GUIUtils.savePreviewInventoryToChest(event.getClickedInventory(), angelChest);
             main.guiManager.updatePreviewInvs(player, angelChest);
-            //GUIUtils.printPreviewIntentory(event.getClickedInventory().getContents());
 
             if (angelChest.isEmpty()) {
+                angelChest.isLooted = true;
                 main.logger.logLastItemTaken(player, logfile);
                 for (final HumanEntity viewer : event.getClickedInventory().getViewers().toArray(new HumanEntity[0])) {
                     viewer.closeInventory();
@@ -377,14 +354,15 @@ public final class GUIListener implements Listener {
                     }
                 }
                 Bukkit.getScheduler().scheduleSyncDelayedTask(main, () -> {
+                    if (main.angelChests.stream().noneMatch(active -> active == angelChest)) return;
+                    if (!angelChest.isEmpty()) {
+                        angelChest.isLooted = false;
+                        return;
+                    }
                     angelChest.destroy(false, false);
                     angelChest.remove();
                 }, 1L);
             }
-
-            event.setCancelled(true);
-        } else {
-            event.setCancelled(true);
         }
     }
 }
