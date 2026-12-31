@@ -25,6 +25,7 @@ import io.papermc.lib.PaperLib;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
@@ -173,9 +174,12 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
             // A failed save can leave both a live chest and an older snapshot.
             // A reload must never resurrect that snapshot over the live chest.
             if (main.angelChests.stream().anyMatch(active -> uniqueId.equals(active.uniqueId))) {
+                archiveDuplicate(file.toPath());
                 success = false;
                 return;
             }
+        } else {
+            this.uniqueId = UUID.randomUUID();
         }
 
         if(yaml.isSet("graveyard")) {
@@ -874,13 +878,11 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
      * @return File where the AngelChest has been saved to
      */
     public File saveToFile(final boolean removeChest) {
-        final File yamlFile = new File(main.getDataFolder() + File.separator + "angelchests", this.getFileName());
+        if (uniqueId == null) uniqueId = UUID.randomUUID();
+        final File yamlFile;
         final YamlConfiguration yaml = new YamlConfiguration();
         yaml.set(ChestYaml.SAVE_VERSION, 2);
-
-        if(uniqueId != null) {
-            yaml.set("uniqueId", uniqueId.toString());
-        }
+        yaml.set("uniqueId", uniqueId.toString());
 
         yaml.set(Config.SUSPEND_COUNTDOWN_OFFLINE_PLAYERS, suspendWhenOffline);
 
@@ -914,9 +916,10 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         yaml.set("overflowInv", overflowInv.getContents());
 
         try {
+            yamlFile = snapshotFile();
             writeSnapshot(yaml, yamlFile.toPath());
         } catch (final IOException e) {
-            throw new UncheckedIOException("Could not save AngelChest to " + yamlFile, e);
+            throw new UncheckedIOException("Could not save AngelChest " + uniqueId, e);
         }
         if (removeChest) {
             // The snapshot is now authoritative, even if world cleanup fails.
@@ -934,6 +937,38 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
             }
         }
         return yamlFile;
+    }
+
+    private File snapshotFile() throws IOException {
+        final File directory = new File(main.getDataFolder(), "angelchests");
+        final File preferred = new File(directory, getFileName());
+        final File alternate = new File(directory, uniqueId + ".yml");
+        // A configured filename can omit the coordinates, and an unloaded
+        // world's save may already occupy that name. Only replace our own file.
+        if (alternate.isFile() && isOwnSnapshot(alternate)) return alternate;
+        if (!preferred.exists() || (preferred.isFile() && isOwnSnapshot(preferred))) return preferred;
+        if (alternate.exists()) throw new IOException("Conflicting AngelChest files " + preferred + " and " + alternate);
+        return alternate;
+    }
+
+    private boolean isOwnSnapshot(File file) throws IOException {
+        final YamlConfiguration existing = new YamlConfiguration();
+        try {
+            existing.load(file);
+        } catch (InvalidConfigurationException invalid) {
+            return false;
+        }
+        return uniqueId.toString().equals(existing.getString("uniqueId"));
+    }
+
+    private void archiveDuplicate(Path file) {
+        try {
+            Path archive = Files.createDirectories(file.getParent().resolve(".duplicates"));
+            Path saved = Files.move(file, archive.resolve(uniqueId + "-" + UUID.randomUUID() + ".yml"));
+            main.getLogger().warning("Skipped a duplicate snapshot of an active AngelChest. Preserved it at " + saved);
+        } catch (IOException failure) {
+            main.getLogger().log(Level.SEVERE, "Could not archive duplicate AngelChest snapshot " + file, failure);
+        }
     }
 
     static void writeSnapshot(YamlConfiguration yaml, Path target) throws IOException {

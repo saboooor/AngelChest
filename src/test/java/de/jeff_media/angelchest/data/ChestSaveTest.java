@@ -96,7 +96,7 @@ public class ChestSaveTest {
     @Test
     public void snapshotDoesNotRemoveAChestOrInheritStaleMetadata() throws Exception {
         File file = new File(temp.newFolder("angelchests"), "chest.yml");
-        Files.writeString(file.toPath(), "killer: " + UUID.randomUUID() + "\n");
+        Files.writeString(file.toPath(), "uniqueId: " + chest.uniqueId + "\nkiller: " + UUID.randomUUID() + "\n");
         plugin.saveAllAngelChestsToFile(false);
         assertEquals(List.of(chest), plugin.angelChests);
         verify(chest.customBlock, never()).remove();
@@ -141,7 +141,7 @@ public class ChestSaveTest {
     }
 
     @Test
-    public void reloadingAnOlderSnapshotCannotOverrideALiveChest() {
+    public void reloadingAnOlderSnapshotCannotOverrideALiveChest() throws Exception {
         File previous = chest.saveToFile(false);
         chest.experience = 5;
         try (MockedStatic<AngelChestMain> main = mockStatic(AngelChestMain.class)) {
@@ -150,6 +150,44 @@ public class ChestSaveTest {
         }
         assertEquals(List.of(chest), plugin.angelChests);
         assertEquals(5, chest.experience);
-        assertTrue(previous.isFile());
+        // Once this chest is emptied, the old inventory must not load next restart.
+        assertFalse(previous.isFile());
+        try (var files = Files.walk(previous.getParentFile().toPath())) {
+            List<Path> saved = files.filter(Files::isRegularFile).toList();
+            assertEquals(1, saved.size());
+            assertEquals(17, YamlConfiguration.loadConfiguration(saved.get(0).toFile()).getInt("experience"));
+        }
+    }
+
+    @Test
+    public void matchingFileNamesCannotOverwriteAnotherChestsInventory() {
+        AngelChest other = chest();
+        other.main = plugin;
+        other.owner = chest.owner;
+        other.block = chest.block;
+        other.uniqueId = UUID.randomUUID();
+        other.deathCause = chest.deathCause;
+        other.customBlock = chest.customBlock;
+        other.experience = 33;
+        doReturn("chest.yml").when(other).getFileName();
+        File first = chest.saveToFile(false);
+        File second = other.saveToFile(false);
+        assertNotEquals(first, second);
+        other.experience = 12;
+        assertEquals(second, other.saveToFile(false));
+        assertEquals(17, YamlConfiguration.loadConfiguration(first).getInt("experience"));
+        assertEquals(12, YamlConfiguration.loadConfiguration(second).getInt("experience"));
+    }
+
+    @Test
+    public void oldSavesWithoutAChestIdArePreserved() throws Exception {
+        File previous = new File(temp.newFolder("angelchests"), "chest.yml");
+        Files.writeString(previous.toPath(), "experience: 12\n");
+        chest.uniqueId = null;
+        File saved = chest.saveToFile(false);
+        assertNotEquals(previous, saved);
+        assertEquals("experience: 12\n", Files.readString(previous.toPath()));
+        assertNotNull(chest.uniqueId);
+        assertEquals(chest.uniqueId.toString(), YamlConfiguration.loadConfiguration(saved).getString("uniqueId"));
     }
 }

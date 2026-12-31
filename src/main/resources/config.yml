@@ -1108,6 +1108,8 @@ log-filename: "{player}_{world}_{date}.log"
 # {uuid}         - Player's UUID
 # {world}        - World nane
 # {x}, {y}, {z}  - Coordinates
+# If another chest uses the same filename, the new save uses its chest UUID.
+# Duplicate snapshots of an active chest are kept in a .duplicates subfolder.
 chest-filename: "{player}_{world}_{x}_{y}_{z}.yml"
 
 # Undocumented settings
