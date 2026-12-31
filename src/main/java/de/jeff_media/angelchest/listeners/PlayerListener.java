@@ -70,7 +70,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredListener;
-import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.BoundingBox;
 
 import javax.annotation.Nonnull;
@@ -87,7 +87,7 @@ public final class PlayerListener implements Listener {
     final static AngelChestMain main = AngelChestMain.getInstance();
     private static final byte TOTEM_MAGIC_VALUE = 35;
     private static final NamespacedKey TOTEM_ADVANCEMENT = NamespacedKey.minecraft("adventure/totem_of_undying");
-    private final HashMap<UUID, BukkitTask> respawnTasks = new HashMap<>();
+    private final HashMap<UUID, BukkitRunnable> respawnTasks = new HashMap<>();
     private final Cooldown pvpCooldowns = new Cooldown(); // TODO: Replace with PvpTracker
     private final Cooldown cooldowns = new Cooldown();
 
@@ -100,16 +100,9 @@ public final class PlayerListener implements Listener {
                 continue;
             }
 
-            //Inventory inv = event.getInventory();
-            if (Utils.isEmpty(angelChest.overflowInv) && AngelChestUtils.isEmpty(angelChest.armorInv) && AngelChestUtils.isEmpty(angelChest.extraInv) && AngelChestUtils.isEmpty(angelChest.storageInv)) {
-                // plugin.angelChests.remove(Utils.getKeyByValue(plugin.angelChests,
-                // angelChest));
+            if (angelChest.isEmpty()) {
                 angelChest.destroy(false, false);
-                main.angelChests.remove(angelChest);
-
                 if (main.debug) main.debug("Inventory empty, removing chest");
-                // Messages.send(event.getPlayer(),"You have emptied an AngelChest. It is now
-                // gone.");
             }
 
             return;
@@ -304,28 +297,40 @@ public final class PlayerListener implements Listener {
     @SuppressWarnings("unused")
     @EventHandler
     public void autoRespawn(final PlayerDeathEvent event) {
+        final Player player = event.getEntity();
+        final UUID id = player.getUniqueId();
+        cancelAutoRespawn(id);
         if (!main.getConfig().getBoolean(Config.AUTO_RESPAWN)) return;
         final int delay = main.getConfig().getInt(Config.AUTO_RESPAWN_DELAY);
 
-        respawnTasks.put(event.getEntity().getUniqueId(), Bukkit.getScheduler().runTaskLater(main, () -> {
-            if (event.getEntity().isDead()) {
-                event.getEntity().spigot().respawn();
+        final BukkitRunnable task = new BukkitRunnable() {
+            @Override
+            public void run() {
+                if (!respawnTasks.remove(id, this)) return;
+                if (player.isOnline() && Bukkit.getPlayer(id) == player && player.isDead()) {
+                    player.spigot().respawn();
+                }
             }
-        }, 1L + Ticks.fromSeconds(delay)));
+        };
+        task.runTaskLater(main, 1L + Ticks.fromSeconds(delay));
+        respawnTasks.put(id, task);
+    }
+
+    private void cancelAutoRespawn(final UUID id) {
+        final BukkitRunnable task = respawnTasks.remove(id);
+        if (task != null) task.cancel();
     }
 
     @EventHandler
     public void onRespawn(PlayerRespawnEvent event) {
         main.lastPlayerPositions.remove(event.getPlayer().getUniqueId());
-        if (respawnTasks.containsKey(event.getPlayer().getUniqueId())) {
-            respawnTasks.get(event.getPlayer().getUniqueId()).cancel();
-            respawnTasks.remove(event.getPlayer().getUniqueId());
-        }
+        cancelAutoRespawn(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         main.lastPlayerPositions.remove(event.getPlayer().getUniqueId());
+        cancelAutoRespawn(event.getPlayer().getUniqueId());
     }
 
     @EventHandler
