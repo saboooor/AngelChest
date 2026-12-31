@@ -268,33 +268,7 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         final AngelChestHolder holder = new AngelChestHolder();
         overflowInv = Bukkit.createInventory(holder, MAX_INVENTORY_SIZE, inventoryName);
         holder.setInventory(overflowInv);
-        int iOverflow = 0;
-        //noinspection SuspiciousToArrayCall
-        for (final ItemStack is : Objects.requireNonNull(yaml.getList("overflowInv")).toArray(new ItemStack[MAX_INVENTORY_SIZE])) {
-            if (is != null) overflowInv.setItem(iOverflow, is);
-            iOverflow++;
-        }
-
-        // Load ArmorInv
-        armorInv = new ItemStack[4];
-        int iArmor = 0;
-        //noinspection SuspiciousToArrayCall
-        for (final ItemStack is : Objects.requireNonNull(yaml.getList("armorInv")).toArray(new ItemStack[4])) {
-            if (is != null) armorInv[iArmor] = is;
-            iArmor++;
-        }
-
-        // Load StorageInv
-        storageInv = new ItemStack[STORAGE_INVENTORY_SIZE];
-        int iStorage = 0;
-        //noinspection SuspiciousToArrayCall
-        for (final ItemStack is : Objects.requireNonNull(yaml.getList("storageInv")).toArray(new ItemStack[STORAGE_INVENTORY_SIZE])) {
-            if (is != null) storageInv[iStorage] = is;
-            iStorage++;
-        }
-
-        // Load ExtraInv
-        extraInv = Objects.requireNonNull(yaml.getList("extraInv")).toArray(new ItemStack[1]);
+        loadInventory(yaml);
 
         createChest(block, owner);
 
@@ -302,6 +276,26 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
             main.getLogger().severe("Could not remove AngelChest file " + file.getAbsolutePath());
         }
 
+    }
+
+    void loadInventory(final YamlConfiguration yaml) {
+        // Pad shorter inventories and retain every slot from larger servers.
+        armorInv = Objects.requireNonNull(yaml.getList("armorInv")).toArray(new ItemStack[4]);
+        storageInv = Objects.requireNonNull(yaml.getList("storageInv")).toArray(new ItemStack[STORAGE_INVENTORY_SIZE]);
+        extraInv = Objects.requireNonNull(yaml.getList("extraInv")).toArray(new ItemStack[1]);
+
+        // Bukkit limits the overflow inventory to 54 slots. The preview and
+        // fast loot can both recover additional items from the storage tail.
+        ItemStack[] overflow = Objects.requireNonNull(yaml.getList("overflowInv")).toArray(new ItemStack[0]);
+        int capacity = overflowInv.getSize();
+        for (int i = 0; i < Math.min(capacity, overflow.length); i++) {
+            if (overflow[i] != null) overflowInv.setItem(i, overflow[i]);
+        }
+        if (overflow.length > capacity) {
+            int start = storageInv.length;
+            storageInv = Arrays.copyOf(storageInv, start + overflow.length - capacity);
+            System.arraycopy(overflow, capacity, storageInv, start, overflow.length - capacity);
+        }
     }
 
     /**
@@ -717,11 +711,12 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
 
     @Override
     public ItemStack getOffhandItem() {
-        return extraInv[0];
+        return extraInv.length == 0 ? null : extraInv[0];
     }
 
     @Override
     public void setOffhandItem(final ItemStack extraInv) {
+        if (this.extraInv.length == 0) this.extraInv = new ItemStack[1];
         this.extraInv[0] = extraInv;
     }
 
