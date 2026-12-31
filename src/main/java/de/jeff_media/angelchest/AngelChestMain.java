@@ -756,13 +756,20 @@ public final class AngelChestMain extends JavaPlugin implements AngelChestPlugin
         }
     }
 
-    private void trackPlayerPositions() {
+    void trackPlayerPositions() {
+        final boolean detectLava = getConfig().getBoolean(Config.LAVA_DETECTION);
         for (final Player player : Bukkit.getOnlinePlayers()) {
-            if (((Entity) player).isOnGround()) {
-                if (!getConfig().getBoolean(Config.LAVA_DETECTION) || (player.getEyeLocation().getBlock().getType() != Material.LAVA && player.getEyeLocation().getBlock().getRelative(BlockFace.DOWN).getType() != Material.LAVA)) {
-                    lastPlayerPositions.put(player.getUniqueId(), player.getLocation().getBlock());
-                }
+            if (player.isDead() || !((Entity) player).isOnGround()) continue;
+            final Location location = player.getLocation();
+            final int maxHeight = getWorldMaxHeight(player.getWorld());
+            if (location.getBlockY() < getWorldMinHeight(player.getWorld()) || location.getBlockY() >= maxHeight) continue;
+            final Block feet = location.getBlock();
+            if (detectLava) {
+                final Location eye = player.getEyeLocation();
+                if (feet.getType() == Material.LAVA
+                        || (eye.getBlockY() < maxHeight && eye.getBlock().getType() == Material.LAVA)) continue;
             }
+            lastPlayerPositions.put(player.getUniqueId(), feet);
         }
     }
 

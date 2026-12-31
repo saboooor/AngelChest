@@ -57,9 +57,11 @@ import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -314,10 +316,21 @@ public final class PlayerListener implements Listener {
 
     @EventHandler
     public void onRespawn(PlayerRespawnEvent event) {
+        main.lastPlayerPositions.remove(event.getPlayer().getUniqueId());
         if (respawnTasks.containsKey(event.getPlayer().getUniqueId())) {
             respawnTasks.get(event.getPlayer().getUniqueId()).cancel();
             respawnTasks.remove(event.getPlayer().getUniqueId());
         }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        main.lastPlayerPositions.remove(event.getPlayer().getUniqueId());
+    }
+
+    @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        main.lastPlayerPositions.remove(event.getPlayer().getUniqueId());
     }
 
     @SuppressWarnings("unused")
@@ -480,6 +493,30 @@ public final class PlayerListener implements Listener {
             if (main.debug) main.debug("PlayerDeathEvent Priority HIGH");
             spawnAngelChest(event);
         }
+    }
+
+    Block deathChestOrigin(final Player player) {
+        final Location death = player.getLocation();
+        final int minHeight = main.getWorldMinHeight(player.getWorld());
+        final int maxHeight = main.getWorldMaxHeight(player.getWorld());
+        final Block last = main.lastPlayerPositions.get(player.getUniqueId());
+        // A cached Block may still point at another world or an unloaded instance.
+        final boolean canUseLast = last != null && last.getWorld() == player.getWorld()
+                && last.getY() >= minHeight && last.getY() < maxHeight;
+        if (death.getBlockY() < minHeight) {
+            if (canUseLast && main.getConfig().getBoolean(Config.VOID_DETECTION)) return last;
+            death.setY(minHeight + 1);
+        }
+        if (death.getBlockY() >= maxHeight) death.setY(maxHeight - 1);
+
+        final Block origin = death.getBlock();
+        if (canUseLast && main.getConfig().getBoolean(Config.LAVA_DETECTION)) {
+            final EntityDamageEvent damage = player.getLastDamageCause();
+            if (origin.getType() == Material.LAVA || (damage != null && damage.getCause() == EntityDamageEvent.DamageCause.LAVA)) {
+                return last;
+            }
+        }
+        return origin;
     }
 
     /**
@@ -694,60 +731,8 @@ public final class PlayerListener implements Listener {
         }
         // End fix for CommandPanels
 
-        Block fixedPlayerPosition;
+        Block fixedPlayerPosition = deathChestOrigin(player);
         List<Predicate<Block>> predicates = new ArrayList<>();
-
-        // Player died below world
-        if (player.getLocation().getBlockY() < main.getWorldMinHeight(player.getWorld())) {
-            if (main.debug)
-                main.debug("Fixing player position for " + player.getLocation() + " because Y < World#getMinHeight()");
-            fixedPlayerPosition = null;
-            // Void detection: use last known position
-            if (main.getConfig().getBoolean(Config.VOID_DETECTION)) {
-                if (main.lastPlayerPositions.containsKey(player.getUniqueId())) {
-                    fixedPlayerPosition = main.lastPlayerPositions.get(player.getUniqueId());
-                    if (main.debug) main.debug("Using last known player position " + fixedPlayerPosition.getLocation());
-                }
-            }
-            // Void detection disabled or no last known position: set to Y=1
-            if (fixedPlayerPosition == null) {
-                final Location ltmp = player.getLocation();
-                ltmp.setY(main.getWorldMinHeight(player.getWorld()) + 1);
-                fixedPlayerPosition = ltmp.getBlock();
-                if (main.debug)
-                    main.debug("Void detection disabled or no last known player position, setting Y to minWorldHeight+1 " + fixedPlayerPosition.getLocation());
-            }
-        } else {
-            fixedPlayerPosition = player.getLocation().getBlock();
-            if (main.debug) main.debug("Void fixing not needed for " + fixedPlayerPosition.getLocation());
-        }
-
-        // Player died above build limit
-        // Note: This has to be checked AFTER the "below world" check, because the lastPlayerPositions could return 256
-        if (fixedPlayerPosition.getY() >= main.getWorldMaxHeight(player.getWorld())) {
-            if (main.debug)
-                main.debug("Fixing player position for " + player.getLocation() + " because Y >= World#getMaxHeight()");
-            final Location ltmp = player.getLocation();
-            ltmp.setY(main.getWorldMaxHeight(player.getWorld()) - 1);
-            fixedPlayerPosition = ltmp.getBlock();
-            if (main.debug) main.debug("Setting Y to World#getMaxHeight()-1 " + fixedPlayerPosition.getLocation());
-        } else {
-            //fixedPlayerPosition = p.getLocation().getBlock();
-            if (main.debug) main.debug("MaxHeight fixing not needed for " + fixedPlayerPosition.getLocation());
-        }
-
-        // Player died in Lava
-        boolean diedThroughLava = false;
-        if (player.getLastDamageCause() != null && player.getLastDamageCause().getCause() == EntityDamageEvent.DamageCause.LAVA) {
-            diedThroughLava = true;
-        }
-        if (main.getConfig().getBoolean(Config.LAVA_DETECTION) && (fixedPlayerPosition.getType() == Material.LAVA || diedThroughLava)) {
-            if (main.debug) main.debug("Fixing player position for " + player.getLocation() + " because there's lava");
-            if (main.lastPlayerPositions.containsKey(player.getUniqueId())) {
-                fixedPlayerPosition = main.lastPlayerPositions.get(player.getUniqueId());
-                if (main.debug) main.debug("Using last known player position " + fixedPlayerPosition.getLocation());
-            }
-        }
         if (main.getConfig().getBoolean(Config.AVOID_LAVA_OCEANS) && fixedPlayerPosition.getType() == Material.LAVA) {
             if (main.debug) main.debug("Adding predicate \"avoid-lava-oceans\"");
             predicates.add(block -> !(block.getY() < player.getLocation().getY()));
