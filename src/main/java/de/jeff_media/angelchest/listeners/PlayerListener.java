@@ -765,13 +765,12 @@ public final class PlayerListener implements Listener {
         });
 
         if (main.debug) main.debug("FixedPlayerPosition: " + fixedPlayerPosition);
-        Block finalFixedPlayerPosition = fixedPlayerPosition;
-        Block angelChestBlock = AngelChestUtils.getChestLocation(fixedPlayerPosition, predicates.toArray(new Predicate[]{new Predicate<Block>() {
-            @Override
-            public boolean test(Block block) {
-                return HookHandler.isInsideWorldBorder(finalFixedPlayerPosition.getLocation(), event.getEntity());
-            }
-        }}));
+        predicates.add(block -> HookHandler.isInsideWorldBorder(block.getLocation(), player));
+        Block angelChestBlock = AngelChestUtils.getChestLocation(fixedPlayerPosition, predicates.toArray(new Predicate[0]));
+        if (angelChestBlock == null) {
+            main.debug("No eligible death chest location for " + player.getName() + ". Leaving normal death drops intact.");
+            return;
+        }
 
         Location graveyardBlock = null;
 

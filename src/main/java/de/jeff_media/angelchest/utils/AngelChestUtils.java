@@ -8,6 +8,7 @@ import de.jeff_media.daddy.Daddy_Stepsister;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.jetbrains.annotations.NotNull;
@@ -73,93 +74,91 @@ public class AngelChestUtils {
 
     }
 
-    public static Block getChestLocation(final Block playerLoc) {
+    public static @Nullable Block getChestLocation(final Block playerLoc) {
         return getChestLocation(playerLoc, (Predicate<Block>[]) null);
     }
 
-    public static Block getChestLocation(@NotNull final Block playerLoc, @Nullable final Predicate<Block>... predicates) {
+    @SafeVarargs
+    public static @Nullable Block getChestLocation(@NotNull final Block playerLoc, @Nullable final Predicate<Block>... predicates) {
         final AngelChestMain main = AngelChestMain.getInstance();
-        Block fixedAngelChestBlock = playerLoc;
-
-        //if (!playerLoc.getType().equals(Material.AIR)) {
-        final List<Block> blocksNearby = getPossibleChestLocations(playerLoc.getLocation(),predicates);
-        //System.out.println("Nearby Blocks:");
-        //blocksNearby.forEach(System.out::println);
-
-        if (!blocksNearby.isEmpty()) {
-            sortBlocksByDistance(playerLoc, blocksNearby);
-            fixedAngelChestBlock = blocksNearby.get(0);
+        final boolean protectBedrock = main.getConfig().getBoolean(Config.NEVER_REPLACE_BEDROCK);
+        // Run entity and border checks nearest first, stopping at the first
+        // valid candidate instead of invoking hooks throughout the search cube.
+        final List<Block> blocksNearby = getPossibleChestLocations(playerLoc.getLocation());
+        sortBlocksByDistance(playerLoc, blocksNearby);
+        for (Block block : blocksNearby) {
+            if (protectBedrock && block.getType() == Material.BEDROCK) continue;
+            if (canReplace(main, block) && matches(block, predicates)) return block;
         }
-        //}
 
-        if (main.getConfig().getBoolean(Config.NEVER_REPLACE_BEDROCK) && fixedAngelChestBlock.getType() == Material.BEDROCK) {
-            final List<Block> nonBedrockBlocksNearby = getNonBedrockBlocks(playerLoc.getLocation());
-            if (!nonBedrockBlocksNearby.isEmpty()) {
-                sortBlocksByDistance(playerLoc, nonBedrockBlocksNearby);
-                fixedAngelChestBlock = blocksNearby.get(0);
-            }
+        // Keep the configured fallback to the death location where possible,
+        // without overwriting protected bedrock or an existing death chest.
+        if (!main.isOutsideOfNormalWorld(playerLoc) && (!protectBedrock || playerLoc.getType() != Material.BEDROCK)
+                && canReplace(main, playerLoc) && matches(playerLoc, predicates)) {
+            return playerLoc;
         }
-        //System.out.println("Final fixed block: " + fixedAngelChestBlock);
-        return fixedAngelChestBlock;
+        final List<Block> alternatives = getNonBedrockBlocks(playerLoc.getLocation());
+        sortBlocksByDistance(playerLoc, alternatives);
+        for (Block block : alternatives) {
+            if (matches(block, predicates) && canReplace(main, block)) return block;
+        }
+        return null;
+    }
+
+    private static boolean canReplace(AngelChestMain main, Block block) {
+        // Restoring block data alone cannot restore a container's inventory.
+        return !main.isAngelChest(block) && (block.isEmpty() || !(block.getState() instanceof InventoryHolder));
+    }
+
+    private static boolean matches(Block block, Predicate<Block>[] predicates) {
+        if (predicates == null) return true;
+        for (Predicate<Block> predicate : predicates) {
+            if (predicate != null && !predicate.test(block)) return false;
+        }
+        return true;
     }
 
     public static List<Block> getNonBedrockBlocks(final Location location) {
         final AngelChestMain main = AngelChestMain.getInstance();
         final int radius = main.getConfig().getInt(Config.MAX_RADIUS);
+        final World world = location.getWorld();
+        final int minY = Math.max(location.getBlockY() - radius, main.getWorldMinHeight(world) + 1);
+        final int maxY = Math.min(location.getBlockY() + radius, main.getWorldMaxHeight(world) - 1);
         final List<Block> blocks = new ArrayList<>();
         for (int x = location.getBlockX() - radius; x <= location.getBlockX() + radius; x++) {
-            for (int y = location.getBlockY() - radius; y <= location.getBlockY() + radius; y++) {
+            for (int y = minY; y <= maxY; y++) {
                 for (int z = location.getBlockZ() - radius; z <= location.getBlockZ() + radius; z++) {
-
-                    final Block block = location.getWorld().getBlockAt(x, y, z);
-
-                    if (block.getType() != Material.BEDROCK && y > main.getWorldMinHeight(block.getWorld()) && y < main.getWorldMaxHeight(block.getWorld())) {
-                        blocks.add(block);
-                    }
+                    final Block block = world.getBlockAt(x, y, z);
+                    if (block.getType() != Material.BEDROCK) blocks.add(block);
                 }
             }
         }
         return blocks;
     }
 
+    @SafeVarargs
     public static List<Block> getPossibleChestLocations(final Location location, @Nullable final Predicate<Block>... predicates) {
         final AngelChestMain main = AngelChestMain.getInstance();
         final int radius = main.getConfig().getInt(Config.MAX_RADIUS);
+        final World world = location.getWorld();
+        final int headroom = Math.max(0, main.getConfig().getInt(Config.MINIMUM_AIR_ABOVE_CHEST));
+        // Check the floor and headroom before looking up any blocks.
+        final int minY = Math.max(location.getBlockY() - radius, main.getWorldMinHeight(world) + 1);
+        final int maxY = Math.min(location.getBlockY() + radius, main.getWorldMaxHeight(world) - 1 - headroom);
         final List<Block> blocks = new ArrayList<>();
         // TODO: Start with death location. Continue if a location has been found.
         // Fixes problems with too high max-radius values and also avoids having to sort the list
         for (int x = location.getBlockX() - radius; x <= location.getBlockX() + radius; x++) {
-            for (int y = location.getBlockY() - radius; y <= location.getBlockY() + radius; y++) {
+            for (int y = minY; y <= maxY; y++) {
                 zloop:
                 for (int z = location.getBlockZ() - radius; z <= location.getBlockZ() + radius; z++) {
-
-                    final Block block = location.getWorld().getBlockAt(x, y, z);
-                    final Block oneBelow = location.getWorld().getBlockAt(x, y - 1, z);
-
-                    if ((isAir(block.getType()) || main.onlySpawnIn.contains(block.getType())) && !main.dontSpawnOn.contains(oneBelow.getType()) && y > main.getWorldMinHeight(location.getWorld()) && y < main.getWorldMaxHeight(location.getWorld())) {
-                        //main.verbose("Possible chest loc: "+block.toString());
-
-                        if (main.getConfig().getInt(Config.MINIMUM_AIR_ABOVE_CHEST) > 0) {
-                            //if(main.debug) main.debug("Minimum Air above Chest: " + main.getConfig().getInt(Config.MINIMUM_AIR_ABOVE_CHEST));
-                            for (int i = 1; i <= main.getConfig().getInt(Config.MINIMUM_AIR_ABOVE_CHEST); i++) {
-                                //if(main.debug) main.debug("Checking if " + x + ", " + (y + i) + ", " + z + " is air...");
-                                if (!location.getWorld().getBlockAt(x, y + i, z).getType().isAir()) {
-                                    //if(main.debug) main.debug("IT ISNT!");
-                                    continue zloop;
-                                }
-                            }
-                        }
-                        if(predicates!=null) {
-                            for(Predicate<Block> predicate : predicates) {
-                                if(predicate != null && !predicate.test(block)) {
-                                    continue zloop;
-                                }
-                            }
-                        }
-
-                        blocks.add(block);
-
+                    final Block block = world.getBlockAt(x, y, z);
+                    if (!block.isEmpty() && !main.onlySpawnIn.contains(block.getType())) continue;
+                    if (main.dontSpawnOn.contains(world.getBlockAt(x, y - 1, z).getType())) continue;
+                    for (int i = 1; i <= headroom; i++) {
+                        if (!world.getBlockAt(x, y + i, z).isEmpty()) continue zloop;
                     }
+                    if (matches(block, predicates)) blocks.add(block);
                 }
             }
         }
@@ -194,10 +193,6 @@ public class AngelChestUtils {
             if (mat.isSolid()) return false;
         }
         return false;
-    }
-
-    private static boolean isAir(final Material mat) {
-        return mat == Material.AIR || mat == Material.CAVE_AIR || mat.isAir();
     }
 
     public static boolean isEmpty(final ItemStack[] items) {

@@ -214,33 +214,12 @@ public final class CommandUtils {
         ac.destroyChest(oldBlock);
 
         ac.block = newBlock;
-        ac.customBlock = main.getChestMaterial(ac);
-
+        ac.worldid = newBlock.getWorld().getUID();
         ac.createChest(newBlock, ac.owner);
 
 //        if(facing != null) {
 //            BlockDataUtils.setBlockDirection(newBlock, facing);
 //        }
-    }
-
-    private static void fetchChestToPlayer(final AngelChestMain main, final Player player, final AngelChest ac) {
-
-        final String dir = AngelChestUtils.getCardinalDirection(player);
-        final Location newLoc = BlockDataUtils.getLocationInDirection(player.getLocation(), dir);
-        final BlockFace facing = BlockDataUtils.getChestFacingDirection(dir);
-
-        final Block newBlock = AngelChestUtils.getChestLocation(newLoc.getBlock());
-        final Block oldBlock = ac.block;
-
-        ac.destroyChest(oldBlock);
-        ac.createChest(newBlock, ac.owner);
-
-        // Make the chest face the player
-//        BlockDataUtils.setBlockDirection(newBlock, facing);
-
-        ac.block = newBlock;
-
-        Messages.send(player, main.messages.MSG_RETRIEVED);
     }
 
     /**
@@ -356,8 +335,16 @@ public final class CommandUtils {
             }
         }
 
+        Block fetchTarget = null;
         if(action == CommandAction.FETCH_CHEST) {
             if(!ProtectionUtils.playerMayBuildHere(toTeleport, toTeleport.getLocation()) && main.getConfig().getBoolean(Config.ONLY_SPAWN_CHESTS_IF_PLAYER_MAY_BUILD)) {
+                toTeleport.sendMessage(main.messages.MSG_CANT_FETCH_HERE);
+                return;
+            }
+            String direction = AngelChestUtils.getCardinalDirection(toTeleport);
+            Location preferred = BlockDataUtils.getLocationInDirection(toTeleport.getLocation(), direction);
+            fetchTarget = AngelChestUtils.getChestLocation(preferred.getBlock());
+            if (fetchTarget == null) {
                 toTeleport.sendMessage(main.messages.MSG_CANT_FETCH_HERE);
                 return;
             }
@@ -372,7 +359,8 @@ public final class CommandUtils {
                 Messages.send(toTeleport, main.messages.MSG_ANGELCHEST_TELEPORTED);
                 break;
             case FETCH_CHEST:
-                fetchChestToPlayer(main, toTeleport, ac);
+                moveChest(main, ac, fetchTarget, null);
+                Messages.send(toTeleport, main.messages.MSG_RETRIEVED);
                 Messages.send(toTeleport, main.messages.MSG_ANGELCHEST_FETCHED);
                 SoundUtils.playTpFetchSound(toTeleport, toTeleport.getLocation(), CommandAction.FETCH_CHEST);
                 break;
