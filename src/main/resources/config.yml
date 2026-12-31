@@ -355,11 +355,10 @@ only-spawn-in:
 
 # When the block where the player died doesn't match "dont-spawn-on" and "only-spawn-in"
 # we will search for another block inside max-radius. Default is 10 blocks.
-# If there is absolutely no free space inside this radius, the chest
-# is spawned exactly where the player died and may replace an existing block, so
-# do not set this value too low.
-# This search skips inventory blocks and other AngelChests. If no location
-# qualifies, normal death drops are kept and a fetch is not charged.
+# If there is no free space, the search may replace a block at the death
+# location or a nearby non-bedrock block. It skips inventory blocks and
+# other AngelChests. If no location qualifies, normal death drops are kept
+# and a fetch is not charged.
 max-radius: 10
 
 # Searches for a new chest location if there isn't at least this amount of air above the chest.
