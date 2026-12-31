@@ -1,7 +1,5 @@
 package de.jeff_media.angelchest.utils;
 
-import com.mojang.authlib.GameProfile;
-import com.mojang.authlib.properties.Property;
 import de.jeff_media.angelchest.AngelChestMain;
 import de.jeff_media.angelchest.config.Config;
 import org.bukkit.Bukkit;
@@ -48,11 +46,8 @@ public final class HeadCreator {
         else {
             if (main.debug) main.debug("Player head = base64");
             final String base64 = main.getConfig().getString(Config.CUSTOM_HEAD_BASE64);
-            final GameProfile profile = new GameProfile(UUID.randomUUID(), "");
-            profile.properties().put("textures", new Property("textures", base64));
-
             final Skull skullState = (Skull) block.getState();
-            final PlayerProfile playerProfile = Bukkit.createPlayerProfile(profile.id(), profile.name());
+            final PlayerProfile playerProfile = Bukkit.createPlayerProfile(UUID.randomUUID());
             final PlayerTextures textures = playerProfile.getTextures();
             final String textureUrl = extractTextureUrl(base64);
             if (textureUrl != null) {

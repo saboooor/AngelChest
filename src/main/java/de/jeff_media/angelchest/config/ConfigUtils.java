@@ -25,7 +25,6 @@ import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.Nullable;
-import org.sqlite.util.StringUtils;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -575,7 +574,7 @@ sound-channel: BLOCKS
 
     static void metric(final String name, final List<String> values) {
         Collections.sort(values);
-        final String value = StringUtils.join(values, ",");
+        final String value = String.join(",", values);
         metric(name, value);
     }
 

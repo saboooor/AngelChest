@@ -11,9 +11,19 @@ Download Links (SpigotMC):
 
 ## How to compile
 
-If you just need a working .jar file, buy AngelChest Plus on SpigotMC (link is above). If you have a legit reason to compile this yourself, join my Discord server and ask for help there (link is below).
+Use JDK 25 and Maven. The build uses the published Spigot API; a locally built
+Spigot server jar is not required.
 
-TL;DR: You cannot simply run `mvn package` on this. And I won't help you how to do it. Buy the plugin on SpigotMC.
+```sh
+mvn clean package           # Build premium and free jars
+mvn clean package -Ppremium # Build only premium
+mvn clean package -Pfree    # Build only free
+mvn test -Ppremium          # Run regression tests
+```
+
+The jars are written to `target/AngelChest-14.0.0-RC5-premium.jar` and
+`target/AngelChest-14.0.0-RC5-free.jar`. Dependencies are downloaded on the first
+build, including plugin APIs from their configured repositories.
 
 ## Discord
 

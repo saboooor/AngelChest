@@ -1,5 +1,6 @@
 package de.jeff_media.angelchest.utils;
 
+import org.junit.Test;
 import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 import de.jeff_media.angelchest.gui.GUIUtils;
@@ -8,7 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** Standalone regression checks; run with assertions enabled (-ea). */
+/** Regression checks run by Maven Surefire. */
 public final class InventoryMergeRegressionTest {
     // Avoid requiring a running Bukkit server to construct the test items.
     private static final class TestItem extends ItemStack {
@@ -18,7 +19,8 @@ public final class InventoryMergeRegressionTest {
         @Override public int getAmount() { return 1; }
     }
 
-    public static void main(String[] args) {
+    @Test
+    public void preservesItemsAndSlotOrder() {
         ItemStack boots = new TestItem(Material.DIAMOND_BOOTS);
         ItemStack helmet = new TestItem(Material.DIAMOND_HELMET);
         ItemStack shield = new TestItem(Material.SHIELD);

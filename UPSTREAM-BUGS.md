@@ -16,18 +16,17 @@ Issues #45 (Folia support) and #46 (additional placeholders) are feature request
 
 ## Validation
 
-`InventoryMergeRegressionTest` is a standalone Java test entry point. Run it with
-`java -ea` and the compiled main/test classes and project dependencies on the
-classpath. It covers shorter saved arrays, smaller destinations, occupied slots,
+`InventoryMergeRegressionTest` runs through Maven Surefire with `mvn test
+-Ppremium`. It covers shorter saved arrays, smaller destinations, occupied slots,
 armor ordering, disabled auto-equip, and preview lootable slots.
 
-The focused checks were compiled and run using cached dependencies. The inventory merge, preview, and WorldGuard changes were also compiled with
-`javac` using the cached dependency jars. Full source compilation was attempted,
-but did not pass because of the dependency/API problems below.
+After repairing the build, `mvn clean package` passed using JDK 25 and a writable
+Maven dependency cache. Both premium and free jars were produced; the regression
+test passed for both variants. Bytecode checks confirmed each jar contains the
+correct premium gates and excludes server-provided Authlib classes.
 `git diff --check` passes.
 
-Full Maven validation is blocked by the unavailable cached
-`org.spigotmc:spigot:26.2-R0.1-SNAPSHOT` server dependency. An attempted full
-compilation using all cached jars also encounters existing API mismatches in
-`ConfigDumper` (`GameRule.ENTITY_DROPS`) and `HeadCreator` (Authlib record
-accessors). These checks do not substitute for in-server integration testing.
+The build now uses the published Spigot API plus an explicit provided Authlib
+dependency. Custom heads use Bukkit profiles, and configuration string joining
+uses the Java standard library. In-server integration testing is still needed
+for the reports noted above.
