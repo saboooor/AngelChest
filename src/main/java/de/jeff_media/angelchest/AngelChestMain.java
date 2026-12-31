@@ -46,6 +46,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.Level;
@@ -332,43 +335,40 @@ public final class AngelChestMain extends JavaPlugin implements AngelChestPlugin
     }
 
     public void loadAllAngelChestsFromFile() {
-        final File dir = new File(getDataFolder().getPath() + File.separator + "angelchests");
-        final File[] directoryListing = dir.listFiles();
-        if (directoryListing != null) {
-            for (final File child : directoryListing) {
-                if (child.isDirectory()) continue;
-                debug("Loading AngelChest " + child.getName());
-                try {
-                    final AngelChest ac = new AngelChest(child);
-                    if (ac.success) {
-                        angelChests.add(ac);
-                    } else {
-                        debug("Error while loading " + child.getName() + ", probably the world is not loaded yet. Will try again on next world load.");
-                    }
-                } catch (Throwable t) {
-                    child.renameTo(new File(getDataFolder().getPath() + File.separator + "angelchests" + File.separator + "shadow", child.getName()));
-                    if (debug) t.printStackTrace();
-                }
+        final File dir = new File(getDataFolder(), "angelchests");
+        final File shadow = new File(dir, "shadow");
+        // Retry earlier failures only, without retrying newly moved files twice.
+        final File[] previousFailures = shadow.listFiles(File::isFile);
+        loadChestFiles(dir.listFiles(File::isFile), shadow);
+        loadChestFiles(previousFailures, null);
+    }
+
+    private void loadChestFiles(@Nullable File[] files, @Nullable File shadow) {
+        if (files == null) return;
+        for (final File file : files) {
+            debug("Loading AngelChest " + file);
+            try {
+                final AngelChest chest = new AngelChest(file);
+                if (chest.success) angelChests.add(chest);
+                else debug("Skipped AngelChest " + file);
+            } catch (RuntimeException | LinkageError failure) {
+                if (shadow != null) preserveFailedChest(file, shadow, failure);
+                else if (debug) getLogger().log(Level.WARNING, "Could not reload AngelChest " + file, failure);
             }
         }
+    }
 
-        final File shadowDir = new File(getDataFolder().getPath() + File.separator + "angelchests" + File.separator + "shadow");
-        final File[] shadowDirectoryListing = shadowDir.listFiles();
-        if (shadowDirectoryListing != null) {
-            for (final File child : shadowDirectoryListing) {
-                if (child.isDirectory()) continue;
-                debug("Loading shadowed AngelChest " + child.getName());
-                try {
-                    final AngelChest ac = new AngelChest(child);
-                    if (ac.success) {
-                        angelChests.add(ac);
-                    }
-                } catch (Throwable ignored) {
-
-                }
-            }
+    private void preserveFailedChest(File file, File shadow, Throwable cause) {
+        try {
+            final Path directory = Files.createDirectories(shadow.toPath());
+            Path destination = directory.resolve(file.getName());
+            if (Files.exists(destination)) destination = directory.resolve(UUID.randomUUID() + ".yml");
+            Files.move(file.toPath(), destination);
+            getLogger().log(Level.WARNING, "Could not load AngelChest. Preserved the file at " + destination, cause);
+        } catch (IOException error) {
+            error.addSuppressed(cause);
+            getLogger().log(Level.SEVERE, "Could not move unreadable AngelChest " + file + " to " + shadow, error);
         }
-
     }
 
     private void migrateFromAngelChestPlus1X() {

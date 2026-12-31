@@ -1,6 +1,7 @@
 package de.jeff_media.angelchest.data;
 
 import de.jeff_media.angelchest.AngelChestMain;
+import de.jeff_media.angelchest.config.ChestFileUpdater;
 import de.jeff_media.angelchest.config.Config;
 import de.jeff_media.customblocks.CustomBlock;
 import org.bukkit.Location;
@@ -189,5 +190,38 @@ public class ChestSaveTest {
         assertEquals("experience: 12\n", Files.readString(previous.toPath()));
         assertNotNull(chest.uniqueId);
         assertEquals(chest.uniqueId.toString(), YamlConfiguration.loadConfiguration(saved).getString("uniqueId"));
+    }
+
+    @Test
+    public void invalidSavesCannotOverwriteEarlierRecoveryFiles() throws Exception {
+        Path shadow = temp.newFolder("angelchests", "shadow").toPath();
+        Path old = Files.writeString(shadow.resolve("chest.yml"), "experience: 12\n");
+        String bad = "owner: invalid-uuid\nexperience: 24\n";
+        Files.writeString(shadow.getParent().resolve("chest.yml"), bad);
+        try (MockedStatic<AngelChestMain> main = mockStatic(AngelChestMain.class)) {
+            main.when(AngelChestMain::getInstance).thenReturn(plugin);
+            plugin.loadAllAngelChestsFromFile();
+        }
+        assertEquals("experience: 12\n", Files.readString(old));
+        try (var files = Files.list(shadow)) {
+            List<Path> incoming = files.filter(file -> !file.equals(old)).toList();
+            assertEquals(1, incoming.size());
+            assertEquals(bad, Files.readString(incoming.get(0)));
+        }
+    }
+
+    @Test
+    public void startupMigrationOnlyReadsTopLevelChestFiles() throws Exception {
+        Path directory = chest.saveToFile(false).toPath().getParent();
+        String old = "de.jeff_media.AngelChestPlus.data.DeathCause\n";
+        Path legacy = Files.writeString(directory.resolve("legacy.yml"), old);
+        Path backup = Files.writeString(Files.createDirectory(directory.resolve(".duplicates")).resolve("backup.yml"), old);
+        try (MockedStatic<AngelChestMain> main = mockStatic(AngelChestMain.class)) {
+            main.when(AngelChestMain::getInstance).thenReturn(plugin);
+            ChestFileUpdater.updateChestFilesToNewDeathCause();
+        }
+        verify(plugin.getLogger(), never()).severe(anyString());
+        assertEquals("de.jeff_media.AngelChest.data.DeathCause\n", Files.readString(legacy));
+        assertEquals(old, Files.readString(backup));
     }
 }

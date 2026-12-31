@@ -11,10 +11,9 @@ public final class ChestFileUpdater {
     public static void updateChestFilesToNewDeathCause() {
         final AngelChestMain main = AngelChestMain.getInstance();
 
-        if (!main.getDataFolder().exists()) return;
-        if (!new File(main.getDataFolder(), "angelchests").exists()) return;
-        for (final File file : new File(main.getDataFolder(), "angelchests").listFiles()) {
-            if (file.getName().equals("shadow")) continue;
+        final File[] saves = new File(main.getDataFolder(), "angelchests").listFiles(File::isFile);
+        if (saves == null) return;
+        for (final File file : saves) {
             try {
                 if (FileUtils.replaceStringsInFile(file, "de.jeff_media.AngelChestPlus.data.DeathCause", "de.jeff_media.AngelChest.data.DeathCause")) {
                     main.getLogger().info("Updated old AngelChest file " + file.getName());
