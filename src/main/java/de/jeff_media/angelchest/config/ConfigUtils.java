@@ -634,7 +634,7 @@ sound-channel: BLOCKS
 
         //main.debugger = new AngelChestDebugger(main);
         if (reload) {
-            main.angelChests.clear();
+            // Successful saves have already been removed. Keep failed ones live.
             main.loadAllAngelChestsFromFile();
         }
         validateConfigFiles();

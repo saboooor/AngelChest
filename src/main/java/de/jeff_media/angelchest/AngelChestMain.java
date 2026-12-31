@@ -48,6 +48,7 @@ import org.jetbrains.annotations.Nullable;
 import java.io.File;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Level;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -651,21 +652,17 @@ public final class AngelChestMain extends JavaPlugin implements AngelChestPlugin
     }
 
     public void saveAllAngelChestsToFile(final boolean removeChests) {
-        // Destroy all Angel Chests, including hologram AND CONTENTS!
-        //for(Entry<Block,AngelChest> entry : angelChests.entrySet()) {
-        //	Utils.destroyAngelChest(entry.getKey(), entry.getValue(), this);
-        //}
+        final Set<AngelChest> saved = Collections.newSetFromMap(new IdentityHashMap<>());
         for (final AngelChest entry : angelChests) {
-            entry.saveToFile(removeChests);
-
-            // The following line isn't needed anymore but it doesn't hurt either
-            if (removeChests) {
-                entry.hologram.destroy();
+            try {
+                entry.saveToFile(removeChests);
+                if (removeChests) saved.add(entry);
+            } catch (RuntimeException error) {
+                getLogger().log(Level.SEVERE, "Could not save AngelChest " + entry.uniqueId
+                        + " for owner " + entry.owner + ". Keeping it active.", error);
             }
         }
-        if (removeChests) {
-            angelChests.clear();
-        }
+        if (removeChests) angelChests.removeIf(saved::contains);
     }
 
     private void scheduleRepeatingTasks() {

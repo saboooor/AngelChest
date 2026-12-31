@@ -37,8 +37,14 @@ import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Level;
 
 /**
  * Represents an AngelChest including its content and all other relevant information
@@ -164,6 +170,12 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         //this.originalBlockData = Bukkit.createBlockData(Objects.requireNonNull(yaml.getString("blockdata"/*, "minecraft:air"*/), "blockdata can't be null"));
         if(yaml.isString("uniqueId")) {
             this.uniqueId = UUID.fromString(yaml.getString("uniqueId"));
+            // A failed save can leave both a live chest and an older snapshot.
+            // A reload must never resurrect that snapshot over the live chest.
+            if (main.angelChests.stream().anyMatch(active -> uniqueId.equals(active.uniqueId))) {
+                success = false;
+                return;
+            }
         }
 
         if(yaml.isSet("graveyard")) {
@@ -234,7 +246,7 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         }
 
         //String hologramText = String.format(plugin.messages.HOLOGRAM_TEXT, plugin.getServer().getPlayer(owner).getName());
-        final String inventoryName = main.messages.ANGELCHEST_INVENTORY_NAME.replace("{player}", Objects.requireNonNull(main.getServer().getOfflinePlayer(owner).getName()));
+        final String inventoryName = main.messages.ANGELCHEST_INVENTORY_NAME.replace("{player}", ownerName(owner));
 
         if (!block.getWorld().isChunkLoaded(block.getX() >> 4, block.getZ() >> 4)) {
             if (main.debug) main.debug("Chunk is not loaded, trying to load chunk async...");
@@ -483,7 +495,7 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
             }
         }
 
-        hologramText = hologramText.replace("{player}", Objects.requireNonNull(main.getServer().getOfflinePlayer(uuid).getName())).replace("{deathcause}", deathCause.getText());
+        hologramText = hologramText.replace("{player}", ownerName(uuid)).replace("{deathcause}", deathCause.getText());
         hologram = new Hologram(block, hologramText, this);
     }
 
@@ -688,7 +700,15 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
      * @return filename for this AngelChest
      */
     public String getFileName() {
-        return main.getConfig().getString(Config.CHEST_FILENAME).replace("{world}", block.getWorld().getName()).replace("{uuid}", owner.toString()).replace("{player}", Objects.requireNonNull(Bukkit.getOfflinePlayer(owner).getName())).replace("{x}", String.valueOf(block.getX())).replace("{y}", String.valueOf(block.getY())).replace("{z}", String.valueOf(block.getZ()));
+        String pattern = main.getConfig().getString(Config.CHEST_FILENAME);
+        if (pattern.contains("{player}")) pattern = pattern.replace("{player}", ownerName(owner));
+        return pattern.replace("{world}", block.getWorld().getName()).replace("{uuid}", owner.toString())
+                .replace("{x}", String.valueOf(block.getX())).replace("{y}", String.valueOf(block.getY()))
+                .replace("{z}", String.valueOf(block.getZ()));
+    }
+
+    private String ownerName(UUID id) {
+        return Objects.toString(main.getServer().getOfflinePlayer(id).getName(), id.toString());
     }
 
     @Override
@@ -855,7 +875,7 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
      */
     public File saveToFile(final boolean removeChest) {
         final File yamlFile = new File(main.getDataFolder() + File.separator + "angelchests", this.getFileName());
-        final YamlConfiguration yaml = YamlConfiguration.loadConfiguration(yamlFile);
+        final YamlConfiguration yaml = new YamlConfiguration();
         yaml.set(ChestYaml.SAVE_VERSION, 2);
 
         if(uniqueId != null) {
@@ -893,21 +913,44 @@ public final class AngelChest implements de.jeff_media.angelchest.AngelChest {
         yaml.set("extraInv", extraInv);
         yaml.set("overflowInv", overflowInv.getContents());
 
-        //yaml.set("blockdata", originalBlockData.getAsString(false));
-
-
-        if (removeChest) {
-            // Duplicate Start
-            if(customBlock != null) customBlock.remove();
-            if (hologram != null) hologram.destroy();
-        }
-        // Duplicate End
         try {
-            yaml.save(yamlFile);
+            writeSnapshot(yaml, yamlFile.toPath());
         } catch (final IOException e) {
-            e.printStackTrace();
+            throw new UncheckedIOException("Could not save AngelChest to " + yamlFile, e);
+        }
+        if (removeChest) {
+            // The snapshot is now authoritative, even if world cleanup fails.
+            try {
+                customBlock.remove();
+            } catch (RuntimeException e) {
+                main.getLogger().log(Level.WARNING, "Could not remove saved chest block " + uniqueId, e);
+            }
+            if (hologram != null) {
+                try {
+                    hologram.destroy();
+                } catch (RuntimeException e) {
+                    main.getLogger().log(Level.WARNING, "Could not remove saved chest hologram " + uniqueId, e);
+                }
+            }
         }
         return yamlFile;
+    }
+
+    static void writeSnapshot(YamlConfiguration yaml, Path target) throws IOException {
+        // The loader treats every regular file in the chest directory as a
+        // chest. Keep incomplete writes out of that directory's file list.
+        Path staging = Files.createDirectories(target.getParent().resolve(".pending"));
+        Path pending = Files.createTempFile(staging, "chest-", ".tmp");
+        try {
+            yaml.save(pending.toFile());
+            try {
+                Files.move(pending, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(pending);
+        }
     }
 
 //    public void scheduleBlockChange() {
